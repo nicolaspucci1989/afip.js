@@ -1,65 +1,83 @@
+const fs = require('fs');
+const path = require('path');
+const soap = require('soap');
 const axios = require('axios');
+const forge = require('node-forge');
+const xml2js = require('xml2js');
+const Mixpanel = require('mixpanel');
+
+// XML parser
+var xmlParser = new xml2js.Parser({
+	normalizeTags: true,
+	normalize: true,
+	explicitArray: false,
+	attrkey: 'header',
+	tagNameProcessors: [key => key.replace('soapenv:', '')]
+});
 
 // Generic Web Service
 const AfipWebService = require('./Class/AfipWebService');
+
 
 // Available Web Services
 const ElectronicBilling = require('./Class/ElectronicBilling');
 const RegisterScopeFour = require('./Class/RegisterScopeFour');
 const RegisterScopeFive = require('./Class/RegisterScopeFive');
-const RegisterInscriptionProof = require('./Class/RegisterInscriptionProof');
 const RegisterScopeTen = require('./Class/RegisterScopeTen');
 const RegisterScopeThirteen = require('./Class/RegisterScopeThirteen');
 
-// Factura SDK: electronic invoicing end to end
-const FacturaSDK = require('./Class/FacturaSDK');
-
 /**
- * Software Development Kit for ARCA web services
+ * Software Development Kit for AFIP web services
  * 
- * @link https://afipsdk.com/
+ * This release of Afip SDK is intended to facilitate 
+ * the integration to other different web services that 
+ * Electronic Billing   
  * 
- * @author Afip SDK <ayuda@afipsdk.com>
+ * @link http://www.afip.gob.ar/ws/ AFIP Web Services documentation
+ * 
+ * @author 	Afip SDK afipsdk@gmail.com
  * @package Afip
  **/
-
-/**
- * @typedef {Object} AfipOptions
- * @property {number|string} [CUIT] Tax ID to use
- * @property {boolean} [production=false] Use production environment
- * @property {string} [cert] X.509 certificate in PEM format
- * @property {string} [key] Private key corresponding to cert (PEM)
- * @property {string} access_token Access token from AfipSDK
- */
-
 module.exports = Afip;
 
-/**
- * @param {AfipOptions} options
- */
-function Afip(options){
-	options = options || {};
+function Afip(options = {}){
 	/**
-	 * SDK version
+	 * File name for the WSDL corresponding to WSAA
+	 *
+	 * @var string
 	 **/
-	this.sdk_version_number = '1.3.0';
+	this.WSAA_WSDL;
 
 	/**
-	 * X.509 certificate in PEM format
+	 * The url to get WSAA token
+	 *
+	 * @var string
+	 **/
+	this.WSAA_URL;
+
+	/**
+	 * File name for the X.509 certificate in PEM format
 	 *
 	 * @var string
 	 **/
 	this.CERT;
 
 	/**
-	 * Private key correspoding to CERT (PEM)
+	 * File name for the private key correspoding to CERT (PEM)
 	 *
 	 * @var string
 	 **/
 	this.PRIVATEKEY;
 
 	/**
-	 * Tax id to use
+	 * Afip resources folder
+	 *
+	 * @var string
+	 **/
+	this.RES_FOLDER;
+
+	/**
+	 * The CUIT to use
 	 *
 	 * @var int
 	 **/
@@ -68,271 +86,270 @@ function Afip(options){
 	// Create an Afip instance if it is not
 	if (!(this instanceof Afip)) {return new Afip(options)}
 
+	// Create an instance of the mixpanel client
+	/** @private */
+	this.mixpanel = Mixpanel.init('e87ee11c8cc288e5c5dc213c4d957c7e');
+	/** @private */
+	this.mixpanelRegister = {};
+
+	this.mixpanelRegister['afip_sdk_library'] = 'javascript';
+
+	if (!options.hasOwnProperty('CUIT')) {throw new Error("CUIT field is required in options array");}
+	
+
 	// Define default options
-	if (!options.hasOwnProperty('CUIT')) {options['CUIT'] = undefined;}
 	if (!options.hasOwnProperty('production')) {options['production'] = false;}
-	if (!options.hasOwnProperty('cert')) {options['cert'] = undefined;}
-	if (!options.hasOwnProperty('key')) {options['key'] = undefined;}
+	if (!options.hasOwnProperty('cert')) {options['cert'] = 'cert';}
+	if (!options.hasOwnProperty('key')) {options['key'] = 'key';}
+	if (!options.hasOwnProperty('res_folder')) {options['res_folder'] = __dirname+'/Afip_res/';}
+	if (!options.hasOwnProperty('ta_folder')) {options['ta_folder'] = __dirname+'/Afip_res/';}
 	if (options['production'] !== true) {options['production'] = false;}
+
+	this.mixpanelRegister['distinct_id'] = options['CUIT'];
+	this.mixpanelRegister['production'] = options['production'];
+
+	try {
+		this.mixpanel.track('initialized', Object.assign({}, this.mixpanelRegister, options));
+	} catch (e) {}
 
 	this.options = options;
 
 	this.CUIT 		= options['CUIT'];
-	this.CERT 		= options['cert'];
-	this.PRIVATEKEY = options['key'];
+	this.RES_FOLDER = options['res_folder'];
+	this.TA_FOLDER 	= options['ta_folder'];
+	this.CERT 		= path.resolve(this.RES_FOLDER, options['cert']);
+	this.PRIVATEKEY = path.resolve(this.RES_FOLDER, options['key']);
+	this.WSAA_WSDL 	= path.resolve(__dirname, 'Afip_res/', 'wsaa.wsdl');
 
-	// Create an axios instance for the api
-	/** @private */
-	this.AdminClient = this.createAdminClient(this.options['access_token'], this.options['production'] === true ? "prod" : "dev");
+	if (options['production']) {
+		this.WSAA_URL = 'https://wsaa.afip.gov.ar/ws/services/LoginCms';
+	}
+	else {
+		this.WSAA_URL = 'https://wsaahomo.afip.gov.ar/ws/services/LoginCms';
+	}
 
 	this.ElectronicBilling 			= new ElectronicBilling(this);
 	this.RegisterScopeFour 			= new RegisterScopeFour(this);
 	this.RegisterScopeFive 			= new RegisterScopeFive(this);
-	this.RegisterInscriptionProof 	= new RegisterInscriptionProof(this);
+	this.RegisterInscriptionProof 	= new RegisterScopeFive(this);
 	this.RegisterScopeTen 			= new RegisterScopeTen(this);
 	this.RegisterScopeThirteen 		= new RegisterScopeThirteen(this);
-	this.FacturaSDK 				= new FacturaSDK(this);
-}
-
-/**
- * Create an axios instance for the Afip SDK api
- *
- * @param {string} accessToken Access token sent as Bearer token
- * @param {string} environment Environment reported to the api (dev or prod)
- *
- * @private
- **/
-Afip.prototype.createAdminClient = function(accessToken, environment) {
-	const client = axios.create({
-		baseURL: 'https://app.afipsdk.com/api/',
-		timeout: 30000
-	});
-
-	// Config default response to avoid send all data in errors
-	client.interceptors.response.use(function (response) {
-		const newResponse = {
-			status: response.status,
-			statusText: response.statusText,
-			data: response.data
-		};
-
-		return newResponse;
-	}, function (error) {
-		const newError = new Error(error.message);
-
-		if (error.response) {
-			newError.status = error.response.status;
-			newError.statusText = error.response.statusText;
-			newError.data = error.response.data;
-		}
-
-		return Promise.reject(newError);
-	});
-
-	client.defaults.headers.common['sdk-version-number'] = this.sdk_version_number;
-	client.defaults.headers.common['sdk-library'] = 'javascript';
-	client.defaults.headers.common['sdk-environment'] = environment;
-
-	if (accessToken) {
-		client.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`;
-	}
-
-	return client;
 }
 
 /**
  * Gets token authorization for an AFIP Web Service
  *
- * @param {string} service Service for token authorization
- * @param {boolean} force Force to create a new token 
- * authorization even if it is not expired
- * 
+ * @param service Service for token authorization
  * @private
  **/
-Afip.prototype.GetServiceTA = async function(service, force = false) {
-	// Prepare data to for request
-	const data = {
-		environment: this.options['production'] === true ? "prod" : "dev",
-		wsid: service,
-		tax_id: this.options['CUIT'],
-		force_create: force
-	};
+Afip.prototype.GetServiceTA = async function(service, firstTry = true) {
+	// Declare token authorization file path
+	const taFilePath = path.resolve(
+		this.TA_FOLDER,
+		`TA-${this.options['CUIT']}-${service}${this.options['production'] ? '-production' : ''}.json`
+	);
 
-	// Add cert if is set
-	if (this.CERT) {
-		data.cert = this.CERT;
-	}
+	// Check if token authorization file exists
+	const taFileAccessError = await new Promise((resolve) => {
+		fs.access(taFilePath, fs.constants.F_OK, resolve);
+	}); 
 
-	// Add key is is set
-	if (this.PRIVATEKEY) {
-		data.key = this.PRIVATEKEY;
+	// If have access to token authorization file
+	if (!taFileAccessError) {
+		const taData = require(taFilePath);
+		const actualTime = new Date(Date.now() + 600000);
+		const expirationTime = new Date(taData.header[1].expirationtime);
+
+		// Delete TA cache
+		delete require.cache[require.resolve(taFilePath)];
+
+		if (actualTime < expirationTime) {
+			// Return token authorization
+			return {
+				token : taData.credentials.token,
+				sign : taData.credentials.sign
+			}
+		}
 	}
 	
-	// Execute request
-	const result = await this.AdminClient.post('v1/afip/auth', data);
+	// Throw error if this is not the first try to get token authorization
+	if (firstTry === false){
+		throw new Error('Error getting Token Autorization');
+	}
 
-	//Return response
-	return result.data;
+	// Create token authorization file
+	await this.CreateServiceTA(service).catch(err => {
+		throw new Error(`Error getting Token Autorization ${err}`)
+	});
+
+	// Try to get token authorization one more time
+	return await this.GetServiceTA(service, false);
 }
 
 /**
- * Get last request and last response XML
+ * Create an TA from WSAA
+ *
+ * Request to WSAA for a tokent authorization for service 
+ * and save this in a json file
+ *
+ * @param service Service for token authorization
  **/
-Afip.prototype.getLastRequestXML = async function() {
-	// Execute request
-	const { data } = await this.AdminClient.get('v1/afip/requests/last-xml');
+Afip.prototype.CreateServiceTA = async function(service) {
+	const date = new Date();
+	
+	// Tokent request authorization XML
+	const tra = (`<?xml version="1.0" encoding="UTF-8" ?>
+	<loginTicketRequest version="1.0">
+		<header>
+			<uniqueId>${Math.floor(date.getTime() / 1000)}</uniqueId>
+			<generationTime>${new Date(date.getTime() - 600000).toISOString()}</generationTime>
+			<expirationTime>${new Date(date.getTime() + 600000).toISOString()}</expirationTime>
+		</header>
+		<service>${service}</service>
+	</loginTicketRequest>`).trim();
 
-	//Return response
-	return data;
+	// Get cert file content
+	const certPromise = new Promise((resolve, reject) => {
+		fs.readFile(this.CERT, { encoding:'utf8' }, (err, data) => err ? reject(err) : resolve(data));
+	});
+		
+	// Get key file content
+	const keyPromise = new Promise((resolve, reject) => {
+		fs.readFile(this.PRIVATEKEY, { encoding:'utf8' }, (err, data) => err ? reject(err) : resolve(data));
+	});
+
+	// Wait for cert and key content
+	const [cert, key] = await Promise.all([certPromise, keyPromise]);
+
+	// Sign Tokent request authorization XML
+	const p7 = forge.pkcs7.createSignedData();
+	p7.content = forge.util.createBuffer(tra, "utf8");
+	p7.addCertificate(cert);
+	p7.addSigner({
+		authenticatedAttributes: [{
+			type: forge.pki.oids.contentType,
+			value: forge.pki.oids.data,
+		}, 
+		{
+			type: forge.pki.oids.messageDigest
+		}, 
+		{
+			type: forge.pki.oids.signingTime, 
+			value: new Date()
+		}],
+		certificate: cert,
+		digestAlgorithm: forge.pki.oids.sha256,
+		key: key,
+	});
+	p7.sign();
+	const bytes = forge.asn1.toDer(p7.toAsn1()).getBytes();
+	const signedTRA = Buffer.from(bytes, "binary").toString("base64");
+
+	// SOAP Client options
+	const soapClientOptions = { disableCache:true, endpoint: this.WSAA_URL };
+
+	// Create SOAP client
+	const soapClient = await soap.createClientAsync(this.WSAA_WSDL, soapClientOptions);
+
+	// Arguments for soap client request 
+	const loginArguments = { in0: signedTRA };
+	
+	// Call loginCms SOAP method
+	const [ loginCmsResult ] = await soapClient.loginCmsAsync(loginArguments)
+
+	// Parse loginCmsReturn to JSON 
+	const res = await xmlParser.parseStringPromise(loginCmsResult.loginCmsReturn); 
+
+	// Declare token authorization file path
+	const taFilePath = path.resolve(
+		this.TA_FOLDER,
+		`TA-${this.options['CUIT']}-${service}${this.options['production'] ? '-production' : ''}.json`
+	);
+	
+	// Save Token authorization data to json file
+	await (new Promise((resolve, reject) => {
+		fs.writeFile(taFilePath, JSON.stringify(res.loginticketresponse), (err) => {
+			if (err) {reject(err);return;}
+			resolve();
+		});
+	}));
+}
+
+
+/**
+ * Track SDK usage
+ * 
+ * @param string web_service ID of the web service used
+ * @param string operation SOAP operation called 
+ * @param array params Parameters for the ws
+ * @private
+ **/
+Afip.prototype.TrackUsage = async function(web_service, operation, params = {}) {
+	options = {};
+
+	if (web_service === 'wsfe' && operation === 'FECAESolicitar') {
+		if (params['FeCAEReq'] && params['FeCAEReq']['FeCabReq'] && params['FeCAEReq']['FeCabReq']['CbteTipo']) {
+			options['CbteTipo'] = params['FeCAEReq']['FeCabReq']['CbteTipo'];
+		}
+
+		if (params['FeCAEReq'] && params['FeCAEReq']['FeDetReq'] && params['FeCAEReq']['FeDetReq']['FECAEDetRequest'] && params['FeCAEReq']['FeDetReq']['FECAEDetRequest']['ImpTotal']) {
+			options['ImpTotal'] = params['FeCAEReq']['FeDetReq']['FECAEDetRequest']['ImpTotal'];
+		}
+	}
+
+	try {
+		this.mixpanel.track(web_service+'.'+operation, Object.assign({}, this.mixpanelRegister, options));
+	} catch (e) {}
+
+	if (!this.AdminClient && this.options['production'] === true) {
+		/** @private */
+		this.AdminClient = axios.create({
+			baseURL: 'https://app.afipsdk.com/api/',
+			timeout: 10000
+		});
+	
+		this.AdminClient.defaults.headers.common['sdk-version-number'] = '0.7.8';
+		this.AdminClient.defaults.headers.common['sdk-library'] = 'javascript';
+
+		if (this.options['access_token']) {
+			this.AdminClient.defaults.headers.common['Authorization'] = `Bearer ${this.options['access_token']}`;
+		}
+	
+		try {
+			await this.AdminClient.post('v1/sdk-events', {
+				"name": "initialized",
+				"properties": {
+					"environment": this.options['production'] === true ? "prod" : "dev",
+					"tax_id": `${this.options['CUIT']}`,
+					"afip_sdk_library": "javascript"
+				}
+			});
+		} catch (error) {
+			if (!error.response) {
+				throw error;
+			}
+			else if (error.response.data && error.response.data.message) {
+				throw Object.assign(new Error(error.response.data.message), error.response.data);
+			}
+			else {
+				throw Object.assign(new Error(error.response.statusText), error.response);
+			}
+		}
+	}
 }
 
 /**
  * Create generic Web Service
  * 
- * @param {string} service Web Service name
- * @param {any} options Web Service options
+ * @param string service Web Service name
+ * @param array options Web Service options
  *
- * @return AfipWebService New AFIP Web Service 
+ * @return AfipWebService Token Authorization for AFIP Web Service 
  **/
-Afip.prototype.WebService = function (service, options = {}) {
+Afip.prototype.WebService = function (service, options)
+{
 	options['service'] = service;
 	options['generic'] = true;
 
 	return new AfipWebService({ afip: this }, options);
-}
-
-/**
- * Create AFIP cert.
- *
- * **This method is deprecated and will be removed in future major versions.**
- * @deprecated Use CreateAutomation instead
- *
- * @param {string} username Username used in AFIP page
- * @param {string} password Password used in AFIP page
- * @param {string} alias Alias for the cert
- **/
-Afip.prototype.CreateCert = async function(username, password, alias) {
-	// Prepare data to for request
-	const data = {
-		environment: this.options['production'] === true ? "prod" : "dev",
-		tax_id: this.options['CUIT'],
-		username, 
-		password, 
-		alias
-	};
-
-	// Wait for max 120 seconds
-	let retry = 24;
-
-	while (retry-- >= 0) {
-		
-		// Execute request
-		const result = await this.AdminClient.post('v1/afip/certs', data);
-		
-		if (result.data.status === 'complete') {
-			return result.data.data;
-		}
-		
-		if (result.data.long_job_id) {
-			data.long_job_id = result.data.long_job_id;
-		}
-		// Wait 5 seconds
-		await (new Promise(resolve => setTimeout(resolve, 5000)));
-	}
-
-	throw new Error('Error: Waiting for too long');
-}
-
-/**
- * Create authorization to use a web service
- *
- * **This method is deprecated and will be removed in future major versions.**
- * @deprecated Use CreateAutomation instead
- *
- * @param {string} username Username used in AFIP page
- * @param {string} password Password used in AFIP page
- * @param {string} alias Cert alias
- * @param {string} wsid Web service id
- **/
-Afip.prototype.CreateWSAuth = async function(username, password, alias, wsid) {
-	// Prepare data to for request
-	const data = {
-		environment: this.options['production'] === true ? "prod" : "dev",
-		tax_id: this.options['CUIT'],
-		username, 
-		password,
-		wsid,
-		alias
-	};
-
-	// Wait for max 120 seconds
-	let retry = 24;
-
-	while (retry-- >= 0) {
-		// Execute request
-		const result = await this.AdminClient.post('v1/afip/ws-auths', data);
-		
-		if (result.data.status === 'complete') {
-			return result.data.data;
-		}
-
-		if (result.data.long_job_id) {
-			data.long_job_id = result.data.long_job_id;
-		}
-
-		// Wait 5 seconds
-		await (new Promise(resolve => setTimeout(resolve, 5000)));
-	}
-
-	throw new Error('Error: Waiting for too long');
-}
-
-/**
- * Create automation
- *
- * @param {string} automation Name of the automation
- * @param {any} params Parameters to send to the automation
- * @param {boolean} wait Wait for the automation to finish (default true)
- * 
- * @returns {Promise<{id: string, status: string, data?: any}>}
- **/
-Afip.prototype.CreateAutomation = async function(automation, params, wait = true) {
-	// Prepare data to for request
-	const data = { automation, params };
-
-	// Execute request
-	const result = await this.AdminClient.post('v1/automations', data);
-	
-	if (!wait || result.data.status === 'complete') {
-		return result.data;
-	}
-
-	return this.GetAutomationDetails(result.data.id, wait);
-}
-
-/**
- * Create automation
- *
- * @param {string} id Id of the automation
- * @param {boolean} wait Wait for the automation to finish (default false)
- * 
- * @returns {Promise<{id: string, status: string, data?: any}>}
- **/
-Afip.prototype.GetAutomationDetails = async function(id, wait = false) {
-	// Wait for max 120 seconds
-	let retry = 24;
-
-	while (retry-- >= 0) {
-		// Execute request
-		const result = await this.AdminClient.get(`v1/automations/${id}`);
-
-		if (!wait || result.data.status === 'complete') {
-			return result.data;
-		}
-
-		// Wait 5 seconds
-		await (new Promise(resolve => setTimeout(resolve, 5000)));
-	}
-
-	throw new Error('Error: Waiting for too long');
 }

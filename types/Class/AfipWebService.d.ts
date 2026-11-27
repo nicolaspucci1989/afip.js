@@ -47,19 +47,20 @@ declare class AfipWebService {
     /**
      * Get Web Service Token Authorization from WSAA
      *
-     * @param {boolean} force Force to create a new token
-     * authorization even if it is not expired
+     * @since 0.6
      *
      * @throws Error if an error occurs
      *
      * @return TokenAuthorization Token Authorization for AFIP Web Service
      **/
-    getTokenAuthorization(force?: boolean): Promise<any>;
+    getTokenAuthorization(): Promise<any>;
     /**
      * Send request to AFIP servers
      *
-     * @param {string} method SOAP operation to execute
-     * @param {any} params Parameters to send
+     * @param operation SOAP operation to execute
+     * @param params Parameters to send
      **/
-    executeRequest(method: string, params?: any): Promise<any>;
+    executeRequest(operation: any, params?: {}): Promise<any>;
+    soapClient: soap.Client;
 }
+import soap = require("soap");

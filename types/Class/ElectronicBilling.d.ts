@@ -2,17 +2,6 @@ export = ElectronicBilling;
 declare class ElectronicBilling extends AfipWebService {
     constructor(afip: any);
     /**
-     * Create PDF
-     *
-     * Send a request to Afip SDK server to create a PDF
-     *
-     * @param {object} data Data for PDF creation
-     **/
-    createPDF(data: object): Promise<{
-        file: any;
-        file_name: any;
-    }>;
-    /**
      * Gets last voucher number
      *
      * Asks to Afip servers for number of the last voucher created for
@@ -72,24 +61,6 @@ declare class ElectronicBilling extends AfipWebService {
      * 	{@see WS Specification item 4.19} or null if there not exists
      **/
     getVoucherInfo(number: any, salesPoint: any, type: any): Promise<any>;
-    /**
-     * Create CAEA
-     *
-     * Send a request to AFIP servers  to create a CAEA
-     *
-     * @param int period 	Time period
-     * @param int fortnight	Monthly fortnight (1 or 2)
-     **/
-    createCAEA(period: any, fortnight: any): Promise<any>;
-    /**
-     * Get CAEA
-     *
-     * Ask to AFIP servers for a CAEA information
-     *
-     * @param int period 	Time period
-     * @param int fortnight	Monthly fortnight (1 or 2)
-     **/
-    getCAEA(period: any, fortnight: any): Promise<any>;
     /**
      * Asks to AFIP Servers for sales points availables {@see WS
      * Specification item 4.11}
@@ -163,15 +134,6 @@ declare class ElectronicBilling extends AfipWebService {
      * @return string date in format yyyy-mm-dd
      **/
     formatDate(date: any): any;
-    /**
-     * Sends request to AFIP servers
-     *
-     * @param string 	operation 	SOAP operation to do
-     * @param array 	params 	Parameters to send
-     *
-     * @return mixed Operation results
-     **/
-    executeRequest(operation: any, params?: {}): Promise<any>;
     /**
      * Make default request parameters for most of the operations
      *

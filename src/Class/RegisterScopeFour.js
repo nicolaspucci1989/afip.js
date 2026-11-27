@@ -3,7 +3,7 @@ const AfipWebService = require('./AfipWebService');
 /**
  * SDK for AFIP Register Scope Four (ws_sr_padron_a4)
  * 
- * @link https://docs.afipsdk.com/
+ * @link http://www.afip.gob.ar/ws/ws_sr_padron_a4/manual_ws_sr_padron_a4_v1.1.pdf WS Specification
  **/
 module.exports = class RegisterScopeFour extends AfipWebService {
 	constructor(afip){
