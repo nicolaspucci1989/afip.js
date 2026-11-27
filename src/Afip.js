@@ -1,7 +1,6 @@
 const fs = require('fs');
 const path = require('path');
 const soap = require('soap');
-const axios = require('axios');
 const forge = require('node-forge');
 const xml2js = require('xml2js');
 
